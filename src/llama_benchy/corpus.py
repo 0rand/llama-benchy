@@ -31,6 +31,32 @@ class LightweightTokenizer:
         return self._tokenizer.decode(list(token_ids), skip_special_tokens=False)
 
 
+class TekkenTokenizer:
+    """Mistral Tekken v15 tokenizer (tekken.json) via mistral_common."""
+
+    def __init__(self, path: str):
+        from mistral_common.tokens.tokenizers.mistral import MistralTokenizer
+
+        self._tokenizer = MistralTokenizer.from_file(path).instruct_tokenizer.tokenizer
+
+    def encode(self, text: str, add_special_tokens: bool = False):
+        return self._tokenizer.encode(text, bos=add_special_tokens, eos=False)
+
+    def decode(self, token_ids):
+        return self._tokenizer.decode(list(token_ids))
+
+
+def _tekken_path(name: str) -> Optional[str]:
+    """Return the tekken.json for a Mistral 5 pack dir (or a tekken.json path), else None."""
+    if os.path.isfile(name) and name.endswith("tekken.json"):
+        return name
+    if os.path.isdir(name):
+        candidate = os.path.join(name, "tekken.json")
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
 class TokenizedCorpus:
     def __init__(self, book_url: str, tokenizer_name: Optional[str], model_name: str):
         self.book_url = book_url
@@ -49,6 +75,13 @@ class TokenizedCorpus:
     def _get_tokenizer(self, model_name: str, tokenizer_name: Optional[str] = None):
         name = tokenizer_name if tokenizer_name else model_name
         lightweight_error = None
+
+        tekken = _tekken_path(name)
+        if tekken:
+            try:
+                return TekkenTokenizer(tekken)
+            except Exception as e:
+                print(f"Error loading Tekken tokenizer '{tekken}': {e}")
 
         try:
             return LightweightTokenizer.from_pretrained(name)
