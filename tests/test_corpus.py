@@ -1,7 +1,7 @@
 import sys
 import types
 
-from llama_benchy.corpus import LightweightTokenizer, TokenizedCorpus
+from llama_benchy.corpus import LightweightTokenizer, TekkenTokenizer, TokenizedCorpus, _tekken_path
 
 
 class _FakeEncoding:
@@ -139,3 +139,56 @@ def test_get_tokenizer_falls_back_to_lightweight_gpt2(monkeypatch):
     assert FakeAutoTokenizer.calls == [
         (("repo/model",), {"use_fast": True, "trust_remote_code": False})
     ]
+
+
+def test_tekken_path_finds_pack_dir_and_file(tmp_path):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "tekken.json").write_text("{}")
+
+    assert _tekken_path(str(pack)) == str(pack / "tekken.json")
+    assert _tekken_path(str(pack / "tekken.json")) == str(pack / "tekken.json")
+    assert _tekken_path(str(tmp_path)) is None
+
+
+def test_get_tokenizer_uses_tekken_for_mistral_pack(monkeypatch, tmp_path):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "tekken.json").write_text("{}")
+
+    class FakeTekkenizer:
+        def encode(self, text, bos=False, eos=False):
+            assert bos is False and eos is False
+            return [10, 11]
+
+        def decode(self, ids):
+            return "decoded"
+
+    class FakeMistralTokenizer:
+        @staticmethod
+        def from_file(path):
+            assert path == str(pack / "tekken.json")
+            return types.SimpleNamespace(
+                instruct_tokenizer=types.SimpleNamespace(tokenizer=FakeTekkenizer())
+            )
+
+    for name in (
+        "mistral_common",
+        "mistral_common.tokens",
+        "mistral_common.tokens.tokenizers",
+    ):
+        mod = types.ModuleType(name)
+        mod.__path__ = []
+        monkeypatch.setitem(sys.modules, name, mod)
+    mistral_mod = types.ModuleType("mistral_common.tokens.tokenizers.mistral")
+    mistral_mod.MistralTokenizer = FakeMistralTokenizer
+    monkeypatch.setitem(sys.modules, "mistral_common.tokens.tokenizers.mistral", mistral_mod)
+
+    corpus = TokenizedCorpus.__new__(TokenizedCorpus)
+    tokenizer = corpus._get_tokenizer(
+        "beamster/NemoChonk-Flash-422B-A24B-Preview-Sushi-STQ-2.4bpw", str(pack)
+    )
+
+    assert isinstance(tokenizer, TekkenTokenizer)
+    assert tokenizer.encode("hello") == [10, 11]
+    assert tokenizer.decode([10, 11]) == "decoded"

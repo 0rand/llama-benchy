@@ -26,6 +26,7 @@ dependencies = [
     "openai",
     "tokenizers",
     "transformers>=5.2.0",
+    "mistral-common",
     "tabulate",
     "numpy",
     "requests",
